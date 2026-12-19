@@ -49,6 +49,25 @@ Get-Service ZeroTierOneService
 
 [Официальный установщик](https://www.zerotier.com/download/) · [Команды ZeroTier](https://docs.zerotier.com/cli/). Если сервер возвращает HTTP 451, сообщи о региональной недоступности. Не считай установку успешной. Если уже есть согласованная доверенная локальная сеть или частный туннель с доступными друг другу адресами, можно выбрать режим **trusted-lan**. Он не устанавливает VPN. Для него нужны реальные адреса двух участников этой сети, без проброса портов в Интернет.
 
+#### Если WinGet не смог скачать MSI
+
+Проверь код ответа сервера. Если для доступа уже настроен разрешённый HTTP-прокси, проверь маршрут для download.zerotier.com и central.zerotier.com. Уточни порт в клиенте. Ниже показан пример для v2rayN. Используй его после согласия пользователя на установку. Если сервер продолжает отвечать HTTP 451, сообщи о недоступности и останови установку ZeroTier.
+
+~~~powershell
+$proxy = 'http://127.0.0.1:10808'
+$file = Join-Path $env:TEMP ('ZeroTier-' + [guid]::NewGuid() + '.msi')
+curl.exe -fsSL --max-time 180 -x $proxy -o $file https://download.zerotier.com/RELEASES/1.16.2/dist/ZeroTierOne.msi
+if ($LASTEXITCODE) { throw 'MSI download failed' }
+$sig = Get-AuthenticodeSignature $file
+$hash = '42514072b0fe44b8f66e0395bcd23a0b1d1642c28ed00831f1527b2f41b14670'
+if ((Get-FileHash $file).Hash -ne $hash -or $sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'ZeroTier') { throw 'MSI verification failed' }
+$install = Start-Process msiexec.exe -ArgumentList ('/i "' + $file + '" /qn /norestart') -Verb RunAs -Wait -PassThru
+if ($install.ExitCode -notin 0,3010) { throw "MSI error $($install.ExitCode)" }
+Get-Service ZeroTierOneService
+~~~
+
+SHA-256 относится только к версии 1.16.2 из каталога WinGet. Проверяй статус ONLINE командой zerotier-cli info. Доступность сайта сама по себе не подтверждает соединение клиента с сетью.
+
 ### 4. Подключи сеть и создай ярлык
 
 В папке проекта подставь в блок фактическую папку игры, роль и 16-значный Network ID. Для согласованной существующей сети укажи trusted-lan вместо ID. Адреса должны соответствовать шагу 2.
