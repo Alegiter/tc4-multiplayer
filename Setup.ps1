@@ -6,6 +6,7 @@ param(
  [Parameter(Mandatory)][string]$Game,
  [ipaddress]$HostIP='10.77.44.1',
  [ipaddress]$GuestIP='10.77.44.2',
+ [ValidateRange(1,1440)][int]$TimeoutMinutes=30,
  [switch]$NetworkOnly
 )
 $ErrorActionPreference='Stop'
@@ -19,24 +20,23 @@ foreach ($ip in $HostIP,$GuestIP) {
  if ($ip.IPAddressToString -notmatch '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)') {throw 'Use private IPv4 addresses'}
 }
 if ($HostIP.Equals($GuestIP)) { throw 'Duplicate addresses' }
-if ($NetworkOnly) {
+if ($NetworkOnly -and $Role -eq 'Host') {
  $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
  if (!([Security.Principal.WindowsPrincipal]$identity).IsInRole('Administrators')) { throw 'Run network setup as administrator' }
- if ($Network -ne 'trusted-lan') {
- $cli=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'ZeroTier\One\zerotier-cli.bat'
- if (!(Test-Path -LiteralPath $cli)) { $cli=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'ZeroTier\One\zerotier-cli.bat' }
- if (!(Test-Path -LiteralPath $cli)) { throw 'Install ZeroTier One first' }
- & $cli info
- & $cli join $Network
- if ($LASTEXITCODE) {throw 'ZeroTier join failed'}
- Start-Sleep 3
- $nets=(& $cli -j listnetworks | Out-String | ConvertFrom-Json)
- $net=$nets | Where-Object { $_.nwid -eq $Network -or $_.id -eq $Network }
- if (!$net -or $net.type -ne 'PRIVATE' -or $net.status -ne 'OK' -or
-     !(($net.assignedAddresses | ForEach-Object { ($_ -split '/')[0] }) -contains $localIP)) {
-    throw "Check authorization, PRIVATE network and assigned IP $localIP in Central. Then repeat -NetworkOnly."
+}
+if ($Network -ne 'trusted-lan' -and ($NetworkOnly -or $Role -eq 'Join')) {
+ . (Join-Path $PSScriptRoot 'Network.ps1')
+ $cli=Get-TC4Cli
+ $info=(& $cli info | Out-String).Trim()
+ if ($LASTEXITCODE -or $info -notmatch '^200 info [a-fA-F0-9]{10} ') {throw 'ZeroTier info failed. Check service or run -NetworkOnly as administrator.'}
+ Write-Host "Node ID: $(($info -split '\s+')[2]) | Network: $Network | IP: $localIP"
+ if (!(Get-TC4Network $cli $Network)) {
+    & $cli join $Network
+    if ($LASTEXITCODE) {throw 'ZeroTier join failed'}
  }
- }
+ Wait-TC4Network $cli $Network $localIP $TimeoutMinutes
+}
+if ($NetworkOnly) {
  if ($Role -eq 'Host') {
    $nic=Get-NetIPAddress -IPAddress $localIP -AddressFamily IPv4 | ForEach-Object { Get-NetAdapter -InterfaceIndex $_.InterfaceIndex }
    if ($Network -ne 'trusted-lan' -and $nic.InterfaceDescription -notlike '*ZeroTier*') { throw 'Check ZeroTier adapter name and network ID' }
@@ -65,4 +65,3 @@ $link.WorkingDirectory=$Game
 $link.IconLocation=(Join-Path $Game 'TC4.ico')+',0'
 $link.Save()
 Write-Output $shortcut
-
