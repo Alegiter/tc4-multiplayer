@@ -1,0 +1,7 @@
+﻿*
+!.gitignore
+!README.md
+!INSTALL-RU.md
+!Setup.ps1
+!multiplayer.py
+!test_multiplayer.py
