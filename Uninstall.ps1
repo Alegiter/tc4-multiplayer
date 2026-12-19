@@ -27,7 +27,14 @@ if (Test-Path -LiteralPath $shortcut) {
     } else {Write-Warning 'Shortcut target differs, keeping it.'}
 }
 if (Test-Path -LiteralPath $scriptFile) {
-    if ((Get-FileHash -LiteralPath $scriptFile).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'multiplayer.py')).Hash) {
+    # Previous release in ZIP, Git for Windows and original local host formats.
+    $known = @(
+        (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'multiplayer.py')).Hash
+        '6d00874df206ca3fa088f75125020a828fb56834bc16c251f3827eff43d85a9a'
+        '496320028d7b65bb36a21b023af427e89051552cb99286d985e17fcf0791e55c'
+        'A3A0521DDE80F790FB963ED9DE966ED2DBBCF3C14F894D86C2D2317A95BCEDD7'
+    )
+    if ((Get-FileHash -LiteralPath $scriptFile).Hash -notin $known) {
         throw 'Launcher differs from this release. Back it up and use the matching checkout.'
     }
     $files+=$scriptFile

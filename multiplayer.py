@@ -45,6 +45,20 @@ def check_adapter(local, peer, network, adapter):
         raise RuntimeError("Проверьте сеть, адаптер, IP и маршрут до игрока.")
 
 
+def wait_for_adapter(local, peer, cfg, stop, status):
+    deadline = time.monotonic() + 1800
+    while not stop.is_set():
+        try:
+            check_adapter(local, peer, cfg["network"], cfg["adapter"])
+            return
+        except (RuntimeError, subprocess.TimeoutExpired):
+            if cfg["role"] != "join" or cfg["network"] == "trusted-lan" or time.monotonic() >= deadline:
+                raise
+            status(f"Ожидание ZeroTier: проверьте авторизацию, IP {local} и маршрут.")
+            stop.wait(3)
+    raise InterruptedError()
+
+
 def offer(host, guest, code, stop, ready, port=PORT):
     with socket.socket() as server:
         server.bind((host, port))
@@ -103,7 +117,7 @@ def main():
             raise ValueError("Для другого адреса или роли используйте штатный лаунчер.")
         local, peer = (host, guest) if is_host else (guest, host)
         status("Проверка сети…")
-        check_adapter(local, peer, cfg["network"], cfg["adapter"])
+        wait_for_adapter(local, peer, cfg, stop, status)
         if not is_host:
             status("Ожидание хоста…")
             limit = time.monotonic() + 180
@@ -159,4 +173,3 @@ if __name__ == "__main__":
     except Exception as error:
         ctypes.windll.user32.MessageBoxW(None, str(error), "TC4 Multiplayer", 16)
         raise
-
